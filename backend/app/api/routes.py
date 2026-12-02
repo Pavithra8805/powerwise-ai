@@ -6,8 +6,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.models import Household, MeterReading
+from app.models import Household, MeterReading, TariffSettings
 from app.schemas import (
+    AnomalyReport,
+    ForecastRequest,
+    ForecastResponse,
     ConsumptionResponse,
     CsvIssue,
     CsvImportResponse,
@@ -15,9 +18,17 @@ from app.schemas import (
     OverviewResponse,
     ReadingCreate,
     ReadingResponse,
+    SimulatorRequest,
+    SimulatorResponse,
+    TariffResponse,
+    TariffUpdate,
 )
 from app.services.analytics import build_overview, get_daily_consumption, get_household
+from app.services.anomaly_detection import analyze_household
 from app.services.csv_import import MAX_UPLOAD_BYTES, ParsedCsv, parse_csv
+from app.services.forecasting import calculate_forecast
+from app.services.simulator import calculate_simulation
+from app.services.tariffs import get_tariff, save_tariff
 
 router = APIRouter(prefix="/api")
 
@@ -87,6 +98,24 @@ def _classify_csv_rows(db: Session, parsed: ParsedCsv) -> list[ReadingCreate]:
 
 def _as_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+def _serialize_tariff(household_id: int, tariff: TariffSettings | None) -> dict:
+    if tariff is None:
+        return {
+            "household_id": household_id,
+            "configured": False,
+            "rate_per_kwh": None,
+            "fixed_charge": None,
+            "additional_charges": None,
+        }
+    return {
+        "household_id": household_id,
+        "configured": True,
+        "rate_per_kwh": tariff.rate_per_kwh,
+        "fixed_charge": tariff.fixed_charge,
+        "additional_charges": tariff.additional_charges,
+    }
 
 
 @router.get("/health")
@@ -192,3 +221,83 @@ async def upload_csv(
         "invalid_rows": result["invalid_rows"],
         "duplicate_rows": result["duplicate_rows"],
     }
+
+
+@router.get("/anomalies", response_model=AnomalyReport)
+def anomalies(
+    days: int = Query(default=90, ge=7, le=90),
+    household_id: int = Query(default=1, ge=1),
+    db: Session = Depends(get_db),
+):
+    _validate_household(db, household_id)
+    return analyze_household(db, household_id, days)
+
+
+@router.post("/anomalies/detect", response_model=AnomalyReport)
+def detect_anomalies(
+    days: int = Query(default=90, ge=7, le=90),
+    household_id: int = Query(default=1, ge=1),
+    db: Session = Depends(get_db),
+):
+    _validate_household(db, household_id)
+    return analyze_household(db, household_id, days)
+
+
+@router.get("/tariff", response_model=TariffResponse)
+def tariff_settings(
+    household_id: int = Query(default=1, ge=1),
+    db: Session = Depends(get_db),
+):
+    _validate_household(db, household_id)
+    return _serialize_tariff(household_id, get_tariff(db, household_id))
+
+
+@router.put("/tariff", response_model=TariffResponse)
+def update_tariff(
+    payload: TariffUpdate,
+    household_id: int = Query(default=1, ge=1),
+    db: Session = Depends(get_db),
+):
+    _validate_household(db, household_id)
+    try:
+        tariff = save_tariff(db, household_id, payload)
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Tariff settings changed concurrently; reload and try again.",
+        ) from error
+    return _serialize_tariff(household_id, tariff)
+
+
+@router.post("/forecast", response_model=ForecastResponse)
+def forecast(payload: ForecastRequest, db: Session = Depends(get_db)):
+    _validate_household(db, payload.household_id)
+    tariff = get_tariff(db, payload.household_id)
+    if tariff is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Configure the household electricity tariff before requesting a bill forecast.",
+        )
+    try:
+        return calculate_forecast(
+            db,
+            payload.household_id,
+            rate_per_kwh=tariff.rate_per_kwh,
+            fixed_charge=tariff.fixed_charge,
+            additional_charges=tariff.additional_charges,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@router.post("/simulator/calculate", response_model=SimulatorResponse)
+def simulator(payload: SimulatorRequest, db: Session = Depends(get_db)):
+    _validate_household(db, payload.household_id)
+    tariff = get_tariff(db, payload.household_id)
+    if tariff is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Configure the household electricity tariff before calculating estimated costs.",
+        )
+    return calculate_simulation(payload, tariff.rate_per_kwh)

@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from fastapi import FastAPI
@@ -97,3 +97,112 @@ def test_csv_preview_import_skips_invalid_and_duplicate_rows(client: TestClient)
     assert imported.json()["imported_count"] == 1
     assert len(readings.json()) == 2
     assert next(item for item in readings.json() if item["source"] == "csv")["consumption_kwh"] == 8.0
+
+
+def test_anomaly_detection_endpoint_reports_injected_spike(client: TestClient):
+    today = date.today()
+    spike_date = today - timedelta(days=8)
+    for offset in range(30, -1, -1):
+        day = today - timedelta(days=offset)
+        consumption = 26 if day == spike_date else 9 + offset % 3 / 10
+        response = client.post(
+            "/api/readings",
+            json={
+                "household_id": 1,
+                "timestamp": datetime.combine(
+                    day, datetime.min.time().replace(hour=12), tzinfo=timezone.utc
+                ).isoformat(),
+                "consumption_kwh": consumption,
+            },
+        )
+        assert response.status_code == 201
+
+    report = client.get("/api/anomalies?days=90")
+    detection = client.post("/api/anomalies/detect?days=90")
+
+    assert report.status_code == 200
+    assert report.json()["model_used"] == "isolation_forest"
+    spike = next(
+        item for item in report.json()["anomalies"] if item["date"] == spike_date.isoformat()
+    )
+    assert spike["actual_consumption_kwh"] == 26
+    assert spike["severity"] == "high"
+    assert "not proof of a fault" in spike["explanation"]
+    assert detection.status_code == 200
+    assert detection.json()["model_used"] == "isolation_forest"
+
+
+def test_tariff_forecast_and_simulator_endpoints(client: TestClient):
+    unconfigured = client.get("/api/tariff")
+    blocked_forecast = client.post("/api/forecast", json={"household_id": 1})
+    blocked_simulation = client.post(
+        "/api/simulator/calculate",
+        json={
+            "household_id": 1,
+            "days_per_month": 30,
+            "appliances": [
+                {
+                    "name": "Example appliance",
+                    "power_rating_watts": 1000,
+                    "quantity": 1,
+                    "current_hours_per_day": 4,
+                    "simulated_hours_per_day": 2,
+                }
+            ],
+        },
+    )
+    assert unconfigured.status_code == 200
+    assert unconfigured.json()["configured"] is False
+    assert blocked_forecast.status_code == 409
+    assert blocked_simulation.status_code == 409
+
+    tariff = client.put(
+        "/api/tariff?household_id=1",
+        json={"rate_per_kwh": 0.25, "fixed_charge": 12, "additional_charges": 3},
+    )
+    assert tariff.status_code == 200
+    assert tariff.json()["configured"] is True
+    assert tariff.json()["rate_per_kwh"] == 0.25
+
+    today = date.today()
+    for offset in range(30, -1, -1):
+        day = today - timedelta(days=offset)
+        response = client.post(
+            "/api/readings",
+            json={
+                "household_id": 1,
+                "timestamp": datetime.combine(
+                    day, datetime.min.time().replace(hour=12), tzinfo=timezone.utc
+                ).isoformat(),
+                "consumption_kwh": 10 + offset / 100,
+            },
+        )
+        assert response.status_code == 201
+
+    forecast = client.post("/api/forecast", json={"household_id": 1})
+    simulation = client.post(
+        "/api/simulator/calculate",
+        json={
+            "household_id": 1,
+            "days_per_month": 30,
+            "appliances": [
+                {
+                    "name": "Example appliance",
+                    "power_rating_watts": 1000,
+                    "quantity": 1,
+                    "current_hours_per_day": 4,
+                    "simulated_hours_per_day": 2,
+                }
+            ],
+        },
+    )
+
+    assert forecast.status_code == 200
+    assert forecast.json()["estimated_monthly_bill"] == round(
+        forecast.json()["predicted_monthly_consumption_kwh"] * 0.25 + 15,
+        2,
+    )
+    assert forecast.json()["forecast_method"] == "linear_regression"
+    assert simulation.status_code == 200
+    assert simulation.json()["consumption_savings_kwh"] == 60
+    assert simulation.json()["estimated_cost_savings"] == 15

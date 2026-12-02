@@ -47,3 +47,26 @@ class MeterReading(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     household: Mapped["Household"] = relationship(back_populates="readings")
+
+
+class TariffSettings(Base):
+    __tablename__ = "tariff_settings"
+    __table_args__ = (
+        CheckConstraint("rate_per_kwh > 0", name="ck_tariff_rate_positive"),
+        CheckConstraint("fixed_charge >= 0", name="ck_tariff_fixed_nonnegative"),
+        CheckConstraint("additional_charges >= 0", name="ck_tariff_additional_nonnegative"),
+        UniqueConstraint("household_id", name="uq_tariff_household"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    household_id: Mapped[int] = mapped_column(ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
+    rate_per_kwh: Mapped[float] = mapped_column(Float, nullable=False)
+    fixed_charge: Mapped[float] = mapped_column(Float, nullable=False, default=0)
+    additional_charges: Mapped[float] = mapped_column(Float, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    household: Mapped["Household"] = relationship()
