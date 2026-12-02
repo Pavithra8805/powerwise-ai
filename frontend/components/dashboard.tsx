@@ -3,29 +3,53 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
+  AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
   BarChart3,
+  Calculator,
   Bolt,
   CheckCircle2,
   Clock3,
   Database,
   Home,
   Info,
+  SlidersHorizontal,
   RefreshCw,
   Upload,
 } from "lucide-react";
 import { ConsumptionChart } from "@/components/consumption-chart";
 import { CsvImport } from "@/components/csv-import";
+import { AnomaliesPanel } from "@/components/anomalies-panel";
+import { BillForecast } from "@/components/bill-forecast";
 import { MetricCard } from "@/components/metric-card";
 import { ReadingForm } from "@/components/reading-form";
+import { SavingsSimulator } from "@/components/savings-simulator";
 import { api } from "@/lib/api";
 import type { MeterReading, Overview } from "@/types/energy";
 
-type Section = "overview" | "analytics" | "readings";
+type Section = "overview" | "analytics" | "anomalies" | "forecast" | "simulator" | "readings";
 type DashboardData = { overview: Overview; readings: MeterReading[] };
 
 const ranges = [7, 30, 90] as const;
+
+const sectionTitles: Record<Section, string> = {
+  overview: "Energy overview",
+  analytics: "Energy analytics",
+  anomalies: "Anomaly detection",
+  forecast: "Bill forecast",
+  simulator: "Savings simulator",
+  readings: "Readings & imports",
+};
+
+const sectionDescriptions: Record<Section, string> = {
+  overview: "Understand how your household electricity use changes over time.",
+  analytics: "Review measured daily usage and historical period comparisons.",
+  anomalies: "Find unusual consumption patterns in your recorded readings.",
+  forecast: "Estimate month-end usage and bill using your configured tariff.",
+  simulator: "Compare current appliance use with a scenario you choose.",
+  readings: "Add meter readings or bring in your data from a CSV file.",
+};
 
 async function fetchDashboardData(days: number): Promise<DashboardData> {
   const [overview, readings] = await Promise.all([
@@ -105,6 +129,9 @@ export function Dashboard() {
   const navigation: Array<{ id: Section; label: string; icon: typeof Home }> = [
     { id: "overview", label: "Overview", icon: Home },
     { id: "analytics", label: "Energy analytics", icon: BarChart3 },
+    { id: "anomalies", label: "Anomaly detection", icon: AlertTriangle },
+    { id: "forecast", label: "Bill forecast", icon: Calculator },
+    { id: "simulator", label: "Savings simulator", icon: SlidersHorizontal },
     { id: "readings", label: "Readings & imports", icon: Database },
   ];
 
@@ -187,15 +214,11 @@ export function Dashboard() {
             <div>
               <p className="text-sm font-medium text-blue-700">HOUSEHOLD ENERGY</p>
               <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 md:text-[28px]">
-                {section === "overview" ? "Energy overview" : section === "analytics" ? "Energy analytics" : "Readings & imports"}
+                {sectionTitles[section]}
               </h1>
-              <p className="mt-1 text-sm text-slate-500">
-                {section === "readings"
-                  ? "Add meter readings or bring in your data from a CSV file."
-                  : "Understand how your household electricity use changes over time."}
-              </p>
+              <p className="mt-1 text-sm text-slate-500">{sectionDescriptions[section]}</p>
             </div>
-            {section !== "readings" && (
+            {(section === "overview" || section === "analytics") && (
               <div className="flex w-fit items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
                 {ranges.map((range) => (
                   <button
@@ -256,7 +279,7 @@ export function Dashboard() {
             </div>
           ) : data ? (
             <>
-              {section !== "readings" && (
+              {(section === "overview" || section === "analytics") && (
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                   <MetricCard
                     label={`Consumption · ${days} days`}
@@ -291,7 +314,7 @@ export function Dashboard() {
                 </div>
               )}
 
-              {section !== "readings" && (
+              {(section === "overview" || section === "analytics") && (
                 <section className="mt-5 rounded-2xl border border-[var(--line)] bg-white p-5 shadow-sm sm:p-6">
                   <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
                     <div>
@@ -377,11 +400,19 @@ export function Dashboard() {
                   </p>
                 </section>
               )}
+
+              {section === "anomalies" && <AnomaliesPanel />}
+
+              {section === "forecast" && <BillForecast />}
+
+              {section === "simulator" && (
+                <SavingsSimulator onConfigureTariff={() => setSection("forecast")} />
+              )}
             </>
           ) : null}
           <footer className="mt-8 flex items-center justify-center gap-2 pb-3 text-xs text-slate-400">
             <Info size={13} aria-hidden="true" />
-            Estimates and demo readings are clearly labelled; no bill amount is inferred here.
+            Measured data, forecasts, anomaly signals, and simulations are labelled separately.
           </footer>
         </div>
       </main>

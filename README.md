@@ -1,12 +1,12 @@
 # PowerWise AI
 
-PowerWise AI is a household electricity analytics platform that turns meter readings into clear consumption trends and practical insights. Day 1 provides a working dashboard, 90 days of clearly labelled synthetic demo readings, manual readings, CSV import, and period comparisons.
+PowerWise AI is a household electricity analytics platform that turns meter readings into consumption trends and practical insights. The Day 1 foundation and Day 2 analytics are delivered on a working dashboard with 90 days of clearly labelled synthetic demo readings, manual readings, CSV import, period comparisons, anomaly detection, configurable bill estimates, and an appliance savings simulator.
 
 ## Problem and solution
 
 Households often receive a high electricity bill without enough information to understand when or how their electricity use changed. PowerWise AI organizes meter readings into understandable daily trends and period comparisons, with explicit data-source labels and a simple way to add or import readings.
 
-## Day 1 features
+## Features
 
 - Overview of measured or demo electricity consumption.
 - Daily consumption chart with 7-, 30-, and 90-day ranges.
@@ -15,8 +15,12 @@ Households often receive a high electricity bill without enough information to u
 - CSV validation, preview, duplicate detection, and import.
 - FastAPI backend with interactive API documentation.
 - SQLAlchemy persistence, using local SQLite by default and supporting PostgreSQL through configuration.
+- Anomaly detection with Isolation Forest when enough daily readings are available and a statistical fallback otherwise.
+- Monthly consumption and bill forecasting from measured daily readings, using linear regression with a historical-average fallback.
+- Household-configurable per-kWh tariffs, fixed monthly charges, and additional monthly charges. No universal tariff is assumed.
+- Appliance-based before-and-after energy and cost simulation using user-entered power ratings and usage assumptions.
 
-Demo readings are synthetic and are not measurements from a real household. The application does not currently calculate bills, detect anomalies, or provide AI-generated recommendations; those are planned for later development days.
+Demo readings are synthetic and are not measurements from a real household. Anomaly flags indicate unusual data patterns, not proof of an electrical fault or energy waste. Forecasts and simulator results are estimates, not guaranteed bills or savings. AI-generated recommendations and reports are planned for Day 3.
 
 ## Architecture
 
@@ -24,7 +28,7 @@ Demo readings are synthetic and are not measurements from a real household. The 
 - `backend/`: FastAPI routes, Pydantic schemas, SQLAlchemy models, and analytics/data services.
 - `DATABASE_URL`: SQLAlchemy connection string. SQLite is the local default; PostgreSQL can be configured when available.
 
-The backend creates the initial schema and seeds the demo household on startup if no readings exist. No external AI API or database service is required for the local demo.
+The backend creates the initial schema (including the tariff settings table) and seeds the demo household on startup if no readings exist. No external AI API or database service is required for the local demo.
 
 ## Prerequisites
 
@@ -46,6 +50,27 @@ uvicorn app.main:app --reload
 ```
 
 The API is available at `http://localhost:8000`; OpenAPI documentation is at `http://localhost:8000/docs`.
+
+### Day 2 API
+
+- `GET /api/anomalies?days=90` and `POST /api/anomalies/detect?days=90`: analyze recent daily readings. Isolation Forest is used with at least 14 observed days; shorter histories or an unavailable ML dependency use the statistical detector.
+- `GET /api/tariff?household_id=1`: check whether a household tariff is configured.
+- `PUT /api/tariff?household_id=1`: save `rate_per_kwh`, `fixed_charge`, and `additional_charges`.
+- `POST /api/forecast`: forecast the current calendar month's consumption and bill from the stored tariff and observed daily readings.
+- `POST /api/simulator/calculate`: calculate appliance-based current and scenario use and estimated cost from the stored per-kWh rate.
+
+Configure a tariff in the **Bill forecast** screen before requesting bill or simulator cost estimates. Enter all charges in the same currency used by your utility. The calculator currently supports one per-kWh rate and monthly charges; it does not apply tiered rates, taxes, or utility-specific billing-period rules.
+
+The forecast uses a linear regression over up to 90 days of observed daily totals when at least 14 distinct days are available. With fewer observations or without the ML package, it uses the historical-average fallback. Missing days are excluded from model training; they are not treated as zero-use measurements. The estimate projects the current calendar month and may differ from a utility bill.
+
+The appliance calculator uses:
+
+```text
+monthly kWh = power rating (W) × quantity × hours/day × days/month ÷ 1000
+estimated usage cost = monthly kWh × configured rate per kWh
+```
+
+Appliance ratings and usage are simulation inputs provided by the user; simulated savings are not measured results.
 
 For PostgreSQL, set `DATABASE_URL` in the root `.env`, for example:
 
@@ -95,9 +120,6 @@ Screenshots will be added after the interface is available.
 
 ## Future improvements
 
-- Anomaly detection with transparent baselines.
-- Configurable tariffs and bill forecasting.
-- Appliance-based savings simulation.
-- Consumption-grounded recommendations and reports.
+- Consumption-grounded recommendations and downloadable reports.
 - Authentication and household-level access controls.
 - Deployment configuration for managed PostgreSQL and frontend hosting.

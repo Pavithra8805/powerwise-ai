@@ -1,8 +1,13 @@
 import type {
   CsvImportResult,
   CsvPreview,
+  AnomalyReport,
+  ApplianceInput,
+  Forecast,
   MeterReading,
   Overview,
+  Simulation,
+  Tariff,
 } from "@/types/energy";
 
 const API_BASE =
@@ -62,6 +67,42 @@ export const api = {
     return request<CsvImportResult>("/readings/upload", {
       method: "POST",
       body: form,
+    });
+  },
+  anomalies(days = 90, detect = false) {
+    const path = detect ? "/anomalies/detect" : "/anomalies";
+    return request<AnomalyReport>(`${path}?days=${days}`);
+  },
+  tariff() {
+    return request<Tariff>("/tariff");
+  },
+  saveTariff(values: {
+    rate_per_kwh: number;
+    fixed_charge: number;
+    additional_charges: number;
+  }) {
+    return request<Tariff>("/tariff", {
+      method: "PUT",
+      body: JSON.stringify(values),
+    });
+  },
+  forecast() {
+    return request<Forecast>("/forecast", {
+      method: "POST",
+      body: JSON.stringify({ household_id: 1 }),
+    });
+  },
+  simulate(
+    appliances: ApplianceInput[],
+    days_per_month: number,
+  ) {
+    return request<Simulation>("/simulator/calculate", {
+      method: "POST",
+      body: JSON.stringify({
+        household_id: 1,
+        days_per_month,
+        appliances,
+      }),
     });
   },
 };
