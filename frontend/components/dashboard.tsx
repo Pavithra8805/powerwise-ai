@@ -12,8 +12,10 @@ import {
   CheckCircle2,
   Clock3,
   Database,
+  FileDown,
   Home,
   Info,
+  Lightbulb,
   SlidersHorizontal,
   RefreshCw,
   Upload,
@@ -22,13 +24,23 @@ import { ConsumptionChart } from "@/components/consumption-chart";
 import { CsvImport } from "@/components/csv-import";
 import { AnomaliesPanel } from "@/components/anomalies-panel";
 import { BillForecast } from "@/components/bill-forecast";
+import { EnergyReport } from "@/components/energy-report";
 import { MetricCard } from "@/components/metric-card";
+import { RecommendationsPanel } from "@/components/recommendations-panel";
 import { ReadingForm } from "@/components/reading-form";
 import { SavingsSimulator } from "@/components/savings-simulator";
 import { api } from "@/lib/api";
 import type { MeterReading, Overview } from "@/types/energy";
 
-type Section = "overview" | "analytics" | "anomalies" | "forecast" | "simulator" | "readings";
+type Section =
+  | "overview"
+  | "analytics"
+  | "anomalies"
+  | "forecast"
+  | "simulator"
+  | "readings"
+  | "recommendations"
+  | "reports";
 type DashboardData = { overview: Overview; readings: MeterReading[] };
 
 const ranges = [7, 30, 90] as const;
@@ -40,6 +52,8 @@ const sectionTitles: Record<Section, string> = {
   forecast: "Bill forecast",
   simulator: "Savings simulator",
   readings: "Readings & imports",
+  recommendations: "Usage recommendations",
+  reports: "Reports & export",
 };
 
 const sectionDescriptions: Record<Section, string> = {
@@ -49,6 +63,8 @@ const sectionDescriptions: Record<Section, string> = {
   forecast: "Estimate month-end usage and bill using your configured tariff.",
   simulator: "Compare current appliance use with a scenario you choose.",
   readings: "Add meter readings or bring in your data from a CSV file.",
+  recommendations: "Review explainable suggestions based on your household's recorded usage.",
+  reports: "Download a CSV summary and daily readings for the selected period.",
 };
 
 async function fetchDashboardData(days: number): Promise<DashboardData> {
@@ -133,6 +149,8 @@ export function Dashboard() {
     { id: "forecast", label: "Bill forecast", icon: Calculator },
     { id: "simulator", label: "Savings simulator", icon: SlidersHorizontal },
     { id: "readings", label: "Readings & imports", icon: Database },
+    { id: "recommendations", label: "Recommendations", icon: Lightbulb },
+    { id: "reports", label: "Reports & export", icon: FileDown },
   ];
 
   return (
@@ -218,7 +236,7 @@ export function Dashboard() {
               </h1>
               <p className="mt-1 text-sm text-slate-500">{sectionDescriptions[section]}</p>
             </div>
-            {(section === "overview" || section === "analytics") && (
+            {(section === "overview" || section === "analytics" || section === "recommendations" || section === "reports") && (
               <div className="flex w-fit items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
                 {ranges.map((range) => (
                   <button
@@ -402,6 +420,10 @@ export function Dashboard() {
               )}
 
               {section === "anomalies" && <AnomaliesPanel />}
+
+              {section === "recommendations" && <RecommendationsPanel days={days} />}
+
+              {section === "reports" && <EnergyReport days={days} />}
 
               {section === "forecast" && <BillForecast />}
 

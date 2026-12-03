@@ -19,8 +19,10 @@ Households often receive a high electricity bill without enough information to u
 - Monthly consumption and bill forecasting from measured daily readings, using linear regression with a historical-average fallback.
 - Household-configurable per-kWh tariffs, fixed monthly charges, and additional monthly charges. No universal tariff is assumed.
 - Appliance-based before-and-after energy and cost simulation using user-entered power ratings and usage assumptions.
+- Explainable usage recommendations computed locally from meter readings, period comparisons, and detected anomalies; no external AI service is used.
+- Downloadable CSV energy reports with a period summary and daily measured readings. Missing days have blank usage values rather than being presented as zero consumption.
 
-Demo readings are synthetic and are not measurements from a real household. Anomaly flags indicate unusual data patterns, not proof of an electrical fault or energy waste. Forecasts and simulator results are estimates, not guaranteed bills or savings. AI-generated recommendations and reports are planned for Day 3.
+Demo readings are synthetic and are not measurements from a real household. Anomaly flags indicate unusual data patterns, not proof of an electrical fault or energy waste. Forecasts and simulator results are estimates, not guaranteed bills or savings. Recommendations are evidence-based prompts, not guaranteed savings advice.
 
 ## Architecture
 
@@ -32,7 +34,7 @@ The backend creates the initial schema (including the tariff settings table) and
 
 ## Prerequisites
 
-- Node.js 20.9 or newer and npm.
+- Node.js 22.12 or newer and npm.
 - Python 3.12 or newer.
 
 ## Setup
@@ -51,6 +53,16 @@ uvicorn app.main:app --reload
 
 The API is available at `http://localhost:8000`; OpenAPI documentation is at `http://localhost:8000/docs`.
 
+### Run with Docker Compose
+
+From the repository root, start both services with a persistent SQLite data volume:
+
+```powershell
+docker compose up --build
+```
+
+Open `http://localhost:3000`; the API is available at `http://localhost:8000`. Stop the services with `Ctrl+C` and `docker compose down`. The named `powerwise-data` volume is retained when services stop. Set `NEXT_PUBLIC_API_URL` before building if browsers should reach the API at a different address; this value is embedded into the frontend at build time.
+
 ### Day 2 API
 
 - `GET /api/anomalies?days=90` and `POST /api/anomalies/detect?days=90`: analyze recent daily readings. Isolation Forest is used with at least 14 observed days; shorter histories or an unavailable ML dependency use the statistical detector.
@@ -58,6 +70,8 @@ The API is available at `http://localhost:8000`; OpenAPI documentation is at `ht
 - `PUT /api/tariff?household_id=1`: save `rate_per_kwh`, `fixed_charge`, and `additional_charges`.
 - `POST /api/forecast`: forecast the current calendar month's consumption and bill from the stored tariff and observed daily readings.
 - `POST /api/simulator/calculate`: calculate appliance-based current and scenario use and estimated cost from the stored per-kWh rate.
+- `GET /api/recommendations?days=30`: return explainable local-rule suggestions based on household usage and anomalies.
+- `GET /api/reports/energy.csv?days=30`: download a CSV period summary and daily readings.
 
 Configure a tariff in the **Bill forecast** screen before requesting bill or simulator cost estimates. Enter all charges in the same currency used by your utility. The calculator currently supports one per-kWh rate and monthly charges; it does not apply tiered rates, taxes, or utility-specific billing-period rules.
 
@@ -103,16 +117,22 @@ Timestamps should be ISO 8601. Naive timestamps are treated as UTC. Values must 
 
 ## Tests
 
+Backend:
+
 ```powershell
 cd backend
 python -m pytest
 ```
 
-## Development roadmap
+Frontend:
 
-- Day 1: foundation, demo data, readings, CSV import, and consumption dashboard.
-- Day 2: anomaly detection, configurable tariff calculations, bill forecasting, and savings simulation.
-- Day 3: recommendations, reports/export, final integration, and deployment.
+```powershell
+cd frontend
+npm test
+npm run lint
+npm run typecheck
+npm run build
+```
 
 ## Screenshots
 
@@ -120,6 +140,5 @@ Screenshots will be added after the interface is available.
 
 ## Future improvements
 
-- Consumption-grounded recommendations and downloadable reports.
 - Authentication and household-level access controls.
 - Deployment configuration for managed PostgreSQL and frontend hosting.

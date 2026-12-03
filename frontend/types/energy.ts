@@ -75,6 +75,24 @@ export type AnomalyReport = {
   anomalies: Anomaly[];
 };
 
+export type Recommendation = {
+  id: string;
+  title: string;
+  description: string;
+  action: string;
+  evidence: string;
+  priority: "low" | "medium" | "high";
+  category: "usage" | "anomaly" | "data_quality";
+};
+
+export type RecommendationsResponse = {
+  household_id: number;
+  lookback_days: number;
+  method: "local_rules";
+  recommendations: Recommendation[];
+  disclaimer: string;
+};
+
 export type ForecastDay = {
   date: string;
   actual_consumption_kwh: number | null;
