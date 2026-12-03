@@ -1,6 +1,10 @@
+import csv
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from io import StringIO
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -18,6 +22,7 @@ from app.schemas import (
     OverviewResponse,
     ReadingCreate,
     ReadingResponse,
+    RecommendationsResponse,
     SimulatorRequest,
     SimulatorResponse,
     TariffResponse,
@@ -27,6 +32,7 @@ from app.services.analytics import build_overview, get_daily_consumption, get_ho
 from app.services.anomaly_detection import analyze_household
 from app.services.csv_import import MAX_UPLOAD_BYTES, ParsedCsv, parse_csv
 from app.services.forecasting import calculate_forecast
+from app.services.recommendations import build_recommendations
 from app.services.simulator import calculate_simulation
 from app.services.tariffs import get_tariff, save_tariff
 
@@ -241,6 +247,109 @@ def detect_anomalies(
 ):
     _validate_household(db, household_id)
     return analyze_household(db, household_id, days)
+
+
+@router.get("/recommendations", response_model=RecommendationsResponse)
+def recommendations(
+    days: int = Query(default=30, ge=7, le=90),
+    household_id: int = Query(default=1, ge=1),
+    db: Session = Depends(get_db),
+):
+    result = build_recommendations(db, household_id, days)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Household not found.")
+    return result
+
+
+@router.get("/reports/energy.csv")
+def energy_report(
+    days: int = Query(default=30, ge=7, le=90),
+    household_id: int = Query(default=1, ge=1),
+    db: Session = Depends(get_db),
+):
+    end_date = datetime.now(timezone.utc).date()
+    start_date = end_date - timedelta(days=days - 1)
+    overview_result = build_overview(db, household_id, days, end_date=end_date)
+    if overview_result is None:
+        raise HTTPException(status_code=404, detail="Household not found.")
+
+    start = datetime.combine(start_date, datetime.min.time(), tzinfo=timezone.utc)
+    end = datetime.combine(end_date + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
+    readings = db.scalars(
+        select(MeterReading).where(
+            MeterReading.household_id == household_id,
+            MeterReading.timestamp >= start,
+            MeterReading.timestamp < end,
+        )
+    ).all()
+    daily_totals: dict[str, float] = defaultdict(float)
+    daily_counts: dict[str, int] = defaultdict(int)
+    for reading in readings:
+        timestamp = reading.timestamp
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=timezone.utc)
+        reading_day = timestamp.astimezone(timezone.utc).date().isoformat()
+        daily_totals[reading_day] += reading.consumption_kwh
+        daily_counts[reading_day] += 1
+
+    output = StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(
+        [
+            "record_type",
+            "household_id",
+            "household_name",
+            "period_days",
+            "date",
+            "consumption_kwh",
+            "reading_count",
+            "total_consumption_kwh",
+            "average_daily_kwh",
+            "previous_period_kwh",
+            "change_percent",
+        ]
+    )
+    writer.writerow(
+        [
+            "summary",
+            household_id,
+            overview_result["household_name"],
+            days,
+            "",
+            "",
+            overview_result["reading_count"],
+            overview_result["total_consumption_kwh"],
+            overview_result["average_daily_kwh"],
+            overview_result["previous_period_kwh"],
+            overview_result["change_percent"] if overview_result["change_percent"] is not None else "",
+        ]
+    )
+    for offset in range(days):
+        day = start_date + timedelta(days=offset)
+        day_key = day.isoformat()
+        reading_count = daily_counts[day_key]
+        writer.writerow(
+            [
+                "daily",
+                household_id,
+                overview_result["household_name"],
+                days,
+                day_key,
+                round(daily_totals[day_key], 2) if reading_count else "",
+                reading_count,
+                "",
+                "",
+                "",
+                "",
+            ]
+        )
+
+    filename = f"powerwise-energy-report-{days}-days.csv"
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/tariff", response_model=TariffResponse)

@@ -111,6 +111,24 @@ class AnomalyReport(BaseModel):
     anomalies: list[AnomalyItem]
 
 
+class RecommendationItem(BaseModel):
+    id: str
+    title: str
+    description: str
+    action: str
+    evidence: str
+    priority: Literal["low", "medium", "high"]
+    category: Literal["usage", "anomaly", "data_quality"]
+
+
+class RecommendationsResponse(BaseModel):
+    household_id: int
+    lookback_days: int
+    method: Literal["local_rules"]
+    recommendations: list[RecommendationItem]
+    disclaimer: str
+
+
 class ForecastRequest(BaseModel):
     household_id: int = Field(default=1, ge=1)
 

@@ -14,5 +14,6 @@ out/
 coverage/
 dist/
 build/
+.tsupgrader/
 .DS_Store
 Thumbs.db

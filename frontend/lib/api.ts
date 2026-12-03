@@ -6,6 +6,7 @@ import type {
   Forecast,
   MeterReading,
   Overview,
+  RecommendationsResponse,
   Simulation,
   Tariff,
 } from "@/types/energy";
@@ -72,6 +73,12 @@ export const api = {
   anomalies(days = 90, detect = false) {
     const path = detect ? "/anomalies/detect" : "/anomalies";
     return request<AnomalyReport>(`${path}?days=${days}`);
+  },
+  recommendations(days = 30) {
+    return request<RecommendationsResponse>(`/recommendations?days=${days}`);
+  },
+  energyReportUrl(days = 30) {
+    return `${API_BASE}/reports/energy.csv?days=${days}`;
   },
   tariff() {
     return request<Tariff>("/tariff");

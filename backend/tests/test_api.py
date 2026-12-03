@@ -1,4 +1,6 @@
+import csv
 from datetime import date, datetime, timedelta, timezone
+from io import StringIO
 
 import pytest
 from fastapi import FastAPI
@@ -206,3 +208,48 @@ def test_tariff_forecast_and_simulator_endpoints(client: TestClient):
     assert simulation.status_code == 200
     assert simulation.json()["consumption_savings_kwh"] == 60
     assert simulation.json()["estimated_cost_savings"] == 15
+
+
+def test_recommendations_endpoint_uses_local_rules_and_handles_missing_households(client: TestClient):
+    response = client.get("/api/recommendations?days=7")
+    missing_household = client.get("/api/recommendations?household_id=99")
+
+    assert response.status_code == 200
+    assert response.json()["method"] == "local_rules"
+    assert response.json()["recommendations"][0]["category"] == "data_quality"
+    assert "computed locally" in response.json()["disclaimer"]
+    assert missing_household.status_code == 404
+
+
+def test_energy_report_download_contains_summary_and_measured_daily_rows(client: TestClient):
+    today = datetime.now(timezone.utc).date()
+    created = client.post(
+        "/api/readings",
+        json={
+            "household_id": 1,
+            "timestamp": datetime.combine(
+                today, datetime.min.time().replace(hour=12), tzinfo=timezone.utc
+            ).isoformat(),
+            "consumption_kwh": 8.5,
+        },
+    )
+    response = client.get("/api/reports/energy.csv?days=7")
+
+    assert created.status_code == 201
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    assert response.headers["content-disposition"].endswith(
+        'filename="powerwise-energy-report-7-days.csv"'
+    )
+    rows = list(csv.DictReader(StringIO(response.text)))
+    summary = next(row for row in rows if row["record_type"] == "summary")
+    today_row = next(row for row in rows if row["date"] == today.isoformat())
+    missing_day = next(
+        row for row in rows if row["date"] != today.isoformat() and row["reading_count"] == "0"
+    )
+
+    assert summary["total_consumption_kwh"] == "8.5"
+    assert today_row["consumption_kwh"] == "8.5"
+    assert today_row["reading_count"] == "1"
+    assert missing_day["consumption_kwh"] == ""
+    assert missing_day["reading_count"] == "0"

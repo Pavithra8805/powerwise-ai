@@ -7,10 +7,11 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base
 from app.models import Household, MeterReading, User
-from app.schemas import ApplianceInput, SimulatorRequest, TariffUpdate
+from app.schemas import AnomalyItem, ApplianceInput, SimulatorRequest, TariffUpdate
 from app.services import anomaly_detection
 from app.services.anomaly_detection import find_anomalies
 from app.services.forecasting import calculate_forecast
+from app.services.recommendations import build_recommendations
 from app.services.simulator import calculate_simulation
 from app.services.tariffs import save_tariff
 
@@ -211,3 +212,100 @@ def test_tariff_settings_can_be_created_and_updated(db):
     assert second.rate_per_kwh == pytest.approx(0.3)
     assert second.fixed_charge == pytest.approx(4)
     assert second.additional_charges == pytest.approx(1)
+
+
+def test_recommendations_explain_increased_usage_with_period_evidence(db):
+    session, household_id = db
+    today = date(2026, 4, 30)
+    for offset in range(59, -1, -1):
+        day = today - timedelta(days=offset)
+        session.add(
+            MeterReading(
+                household_id=household_id,
+                timestamp=datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc),
+                consumption_kwh=12 if offset < 30 else 10,
+                source="manual",
+            )
+        )
+    session.commit()
+
+    result = build_recommendations(session, household_id, 30, today=today)
+
+    assert result is not None
+    assert result["method"] == "local_rules"
+    increased = next(
+        item for item in result["recommendations"] if item["id"] == "review-increased-usage"
+    )
+    assert "20.0% higher" in increased["description"]
+    assert "360.00 kWh this period versus 300.00 kWh previously" in increased["evidence"]
+    assert result["disclaimer"]
+
+
+def test_recommendations_ask_for_readings_when_history_is_empty(db):
+    session, household_id = db
+
+    result = build_recommendations(
+        session,
+        household_id,
+        30,
+        today=date(2026, 4, 30),
+    )
+
+    assert result is not None
+    assert result["recommendations"][0]["id"] == "start-reading-history"
+    assert result["recommendations"][0]["category"] == "data_quality"
+
+
+def test_recommendations_include_the_strongest_detected_anomaly(db, monkeypatch):
+    session, household_id = db
+    today = date(2026, 4, 30)
+    for offset in range(59, -1, -1):
+        day = today - timedelta(days=offset)
+        session.add(
+            MeterReading(
+                household_id=household_id,
+                timestamp=datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc),
+                consumption_kwh=10,
+                source="manual",
+            )
+        )
+    session.commit()
+
+    anomalies = [
+        AnomalyItem(
+            date="2026-04-20",
+            actual_consumption_kwh=12,
+            expected_consumption_kwh=10,
+            difference_kwh=2,
+            deviation_percent=20,
+            severity="medium",
+            explanation="A moderate increase was recorded.",
+            suggested_action="Review the meter record.",
+            detection_method="statistical",
+        ),
+        AnomalyItem(
+            date="2026-04-25",
+            actual_consumption_kwh=20,
+            expected_consumption_kwh=10,
+            difference_kwh=10,
+            deviation_percent=100,
+            severity="high",
+            explanation="A large increase was recorded.",
+            suggested_action="Check appliances and the reading.",
+            detection_method="statistical",
+        ),
+    ]
+    monkeypatch.setattr(
+        "app.services.recommendations.analyze_household",
+        lambda *_args, **_kwargs: {"anomalies": anomalies},
+    )
+
+    result = build_recommendations(session, household_id, 30, today=today)
+
+    assert result is not None
+    anomaly = next(
+        item for item in result["recommendations"] if item["category"] == "anomaly"
+    )
+    assert anomaly["id"] == "review-unusual-reading-2026-04-25"
+    assert anomaly["priority"] == "high"
+    assert anomaly["evidence"] == "20.00 kWh observed versus 10.00 kWh expected."
