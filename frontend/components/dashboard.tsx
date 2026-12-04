@@ -16,8 +16,10 @@ import {
   Home,
   Info,
   Lightbulb,
+  LogOut,
   SlidersHorizontal,
   RefreshCw,
+  Rocket,
   Upload,
 } from "lucide-react";
 import { ConsumptionChart } from "@/components/consumption-chart";
@@ -30,9 +32,10 @@ import { RecommendationsPanel } from "@/components/recommendations-panel";
 import { ReadingForm } from "@/components/reading-form";
 import { SavingsSimulator } from "@/components/savings-simulator";
 import { api } from "@/lib/api";
-import type { MeterReading, Overview } from "@/types/energy";
+import type { AuthenticatedUser, MeterReading, Overview } from "@/types/energy";
 
 type Section =
+  | "getting-started"
   | "overview"
   | "analytics"
   | "anomalies"
@@ -46,6 +49,7 @@ type DashboardData = { overview: Overview; readings: MeterReading[] };
 const ranges = [7, 30, 90] as const;
 
 const sectionTitles: Record<Section, string> = {
+  "getting-started": "Getting started",
   overview: "Energy overview",
   analytics: "Energy analytics",
   anomalies: "Anomaly detection",
@@ -57,6 +61,7 @@ const sectionTitles: Record<Section, string> = {
 };
 
 const sectionDescriptions: Record<Section, string> = {
+  "getting-started": "A short guided walkthrough for setting up your household and adding your first data.",
   overview: "Understand how your household electricity use changes over time.",
   analytics: "Review measured daily usage and historical period comparisons.",
   anomalies: "Find unusual consumption patterns in your recorded readings.",
@@ -87,7 +92,13 @@ function formatSource(source: MeterReading["source"]) {
   return source === "demo" ? "Demo data" : source === "csv" ? "CSV import" : "Manual";
 }
 
-export function Dashboard() {
+export function Dashboard({
+  user,
+  onLogout,
+}: {
+  user: AuthenticatedUser;
+  onLogout: () => void;
+}) {
   const [section, setSection] = useState<Section>("overview");
   const [days, setDays] = useState<number>(30);
   const [data, setData] = useState<DashboardData | null>(null);
@@ -141,8 +152,11 @@ export function Dashboard() {
     () => data?.overview.daily.reduce((max, item) => Math.max(max, item.consumption_kwh), 0) ?? 0,
     [data],
   );
+  const hasReadings = (data?.readings.length ?? 0) > 0;
+  const showUsageSummary = section === "analytics" || (section === "overview" && hasReadings);
 
   const navigation: Array<{ id: Section; label: string; icon: typeof Home }> = [
+    { id: "getting-started", label: "Getting started", icon: Rocket },
     { id: "overview", label: "Overview", icon: Home },
     { id: "analytics", label: "Energy analytics", icon: BarChart3 },
     { id: "anomalies", label: "Anomaly detection", icon: AlertTriangle },
@@ -190,10 +204,10 @@ export function Dashboard() {
           <div className="rounded-xl border border-white/10 bg-white/5 p-4">
             <div className="flex items-center gap-2 text-xs font-medium text-slate-200">
               <CheckCircle2 size={15} className="text-emerald-400" aria-hidden="true" />
-              Demo workspace
+              Private household
             </div>
             <p className="mt-2 text-xs leading-5 text-slate-400">
-              Sample readings are labelled and can be replaced with your own data.
+              Your readings, tariffs, and reports are private to your signed-in account.
             </p>
           </div>
         </div>
@@ -204,16 +218,28 @@ export function Dashboard() {
           <div className="flex min-w-0 items-center gap-2 text-sm text-slate-500">
             <span className="hidden sm:inline">Household</span>
             <span className="font-semibold text-slate-800">
-              {data?.overview.household_name ?? "Demo household"}
+              {data?.overview.household_name ?? user.household_name}
             </span>
           </div>
           <div className="flex items-center gap-3">
+            <span className="hidden max-w-48 truncate text-xs text-slate-500 sm:inline">
+              {user.name}
+            </span>
             {updatedAt && (
               <span className="hidden items-center gap-1.5 text-xs text-slate-500 lg:flex">
                 <Clock3 size={14} aria-hidden="true" />
-                Updated {updatedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                Data refreshed {updatedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
               </span>
             )}
+            <button
+              type="button"
+              onClick={onLogout}
+              aria-label="Sign out"
+              className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <LogOut size={15} aria-hidden="true" />
+              <span className="hidden sm:inline">Sign out</span>
+            </button>
             <button
               type="button"
               onClick={() => void loadData(true)}
@@ -267,6 +293,77 @@ export function Dashboard() {
             </div>
           )}
 
+          {section === "overview" && data && !hasReadings && (
+            <section
+              aria-labelledby="getting-started-title"
+              className="mb-5 rounded-2xl border border-blue-100 bg-white p-5 shadow-sm sm:p-6"
+            >
+              <div className="flex items-start gap-3">
+                <span className="rounded-xl bg-blue-50 p-2.5 text-blue-700">
+                  <Activity size={19} aria-hidden="true" />
+                </span>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">
+                    New household · Getting started
+                  </p>
+                  <h2 id="getting-started-title" className="mt-1 text-lg font-semibold text-slate-900">
+                    Let&apos;s add your first readings
+                  </h2>
+                  <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
+                    Nothing is broken—this account has no usage readings yet. PowerWise does not connect to a meter automatically; insights update after you add or import readings.
+                  </p>
+                </div>
+              </div>
+
+              <ol className="mt-5 grid gap-3 md:grid-cols-3">
+                <li className="flex gap-3 rounded-xl bg-slate-50 p-4">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-100 text-sm font-semibold text-blue-800">1</span>
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-800">Find your usage data</h3>
+                    <p className="mt-1 text-xs leading-5 text-slate-600">
+                      Export daily or interval energy use from your utility or meter app. Use kWh consumed, not the meter&apos;s lifetime total.
+                    </p>
+                  </div>
+                </li>
+                <li className="flex gap-3 rounded-xl bg-slate-50 p-4">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-100 text-sm font-semibold text-blue-800">2</span>
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-800">Add or import readings</h3>
+                    <p className="mt-1 text-xs leading-5 text-slate-600">
+                      Open Readings &amp; imports to enter one reading or upload a CSV. Preview the rows before confirming.
+                    </p>
+                  </div>
+                </li>
+                <li className="flex gap-3 rounded-xl bg-slate-50 p-4">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-100 text-sm font-semibold text-blue-800">3</span>
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-800">Explore your insights</h3>
+                    <p className="mt-1 text-xs leading-5 text-slate-600">
+                      Set your electricity rate in Bill forecast, then review trends, recommendations, and unusual usage.
+                    </p>
+                  </div>
+                </li>
+              </ol>
+
+              <div className="mt-5 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => setSection("readings")}
+                  className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
+                >
+                  Add or import readings
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSection("forecast")}
+                  className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                >
+                  Set electricity rate
+                </button>
+              </div>
+            </section>
+          )}
+
           {error && (
             <div role="alert" className="mb-5 flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 sm:flex-row sm:items-center sm:justify-between">
               <p>{error}</p>
@@ -297,7 +394,11 @@ export function Dashboard() {
             </div>
           ) : data ? (
             <>
-              {(section === "overview" || section === "analytics") && (
+              {section === "getting-started" && (
+                <GettingStartedGuide onNavigate={setSection} />
+              )}
+
+              {showUsageSummary && (
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                   <MetricCard
                     label={`Consumption · ${days} days`}
@@ -332,7 +433,7 @@ export function Dashboard() {
                 </div>
               )}
 
-              {(section === "overview" || section === "analytics") && (
+              {showUsageSummary && (
                 <section className="mt-5 rounded-2xl border border-[var(--line)] bg-white p-5 shadow-sm sm:p-6">
                   <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
                     <div>
@@ -360,7 +461,7 @@ export function Dashboard() {
                 </section>
               )}
 
-              {section === "overview" && (
+              {section === "overview" && hasReadings && (
                 <section className="mt-5 rounded-2xl border border-[var(--line)] bg-white shadow-sm">
                   <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-6">
                     <div>
@@ -479,6 +580,132 @@ function ReadingTable({ readings }: { readings: MeterReading[] }) {
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+function GettingStartedGuide({
+  onNavigate,
+}: {
+  onNavigate: (section: Section) => void;
+}) {
+  const steps: Array<{
+    title: string;
+    body: string;
+    action?: { label: string; section: Section };
+  }> = [
+    {
+      title: "Create your account and verify your email",
+      body: "Register with your email and a password of at least 12 characters. Open the verification link we email you, then sign in. Each account gets its own private household.",
+    },
+    {
+      title: "Add your first readings",
+      body: "PowerWise does not connect to your meter automatically, so you add the data. Enter a reading by hand, or import a CSV exported from your utility or meter app.",
+      action: { label: "Go to Readings & imports", section: "readings" },
+    },
+    {
+      title: "Export and import your usage as CSV",
+      body: "Open your utility portal or meter app and export your energy use as consumed kWh per period. Keep two columns: timestamp (ISO 8601) and consumption_kwh. Do not use the meter&apos;s lifetime total. Choose the file, select Preview, then Confirm import.",
+      action: { label: "Open the CSV importer", section: "readings" },
+    },
+    {
+      title: "Set your electricity rate",
+      body: "Enter your per-kWh rate and any monthly charges in Bill forecast. No rate is assumed, so cost estimates and the savings simulator need your tariff first.",
+      action: { label: "Set electricity rate", section: "forecast" },
+    },
+    {
+      title: "Explore your insights",
+      body: "Review daily trends, period comparisons, anomalies, forecasts, and recommendations, and download reports. Everything is computed from the readings you added.",
+      action: { label: "Open Overview", section: "overview" },
+    },
+  ];
+
+  return (
+    <div className="space-y-5">
+      <section className="rounded-2xl border border-blue-100 bg-white p-5 shadow-sm sm:p-6">
+        <div className="flex items-start gap-3">
+          <span className="rounded-xl bg-blue-50 p-2.5 text-blue-700">
+            <Rocket size={19} aria-hidden="true" />
+          </span>
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">
+              New here? Start in five steps
+            </h2>
+            <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
+              PowerWise turns your own meter readings into clear usage insights. It does
+              not read your meter in real time, so an empty dashboard is expected until
+              you add or import data.
+            </p>
+          </div>
+        </div>
+        <ol className="mt-5 grid gap-3 md:grid-cols-2">
+          {steps.map((step, index) => {
+            const action = step.action;
+            return (
+              <li key={step.title} className="flex flex-col rounded-xl bg-slate-50 p-4">
+                <div className="flex gap-3">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-100 text-sm font-semibold text-blue-800">
+                    {index + 1}
+                  </span>
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-800">{step.title}</h3>
+                    <p className="mt-1 text-xs leading-5 text-slate-600">{step.body}</p>
+                  </div>
+                </div>
+                {action && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(action.section)}
+                    className="mt-3 w-fit rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                  >
+                    {action.label}
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+
+      <section className="rounded-2xl border border-[var(--line)] bg-white p-5 shadow-sm sm:p-6">
+        <h2 className="font-semibold text-slate-900">Importing your data (CSV)</h2>
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
+          Not sure where to get a CSV? Most utility portals and meter apps let you
+          download usage history. Export it, or build a small file by hand. The importer
+          only needs two columns:
+        </p>
+        <pre className="mt-3 overflow-x-auto rounded-lg bg-slate-900 px-4 py-3 text-xs text-slate-100">
+{`timestamp,consumption_kwh
+2026-01-01T12:00:00Z,8.75`}
+        </pre>
+        <ul className="mt-3 space-y-1 text-xs leading-5 text-slate-600">
+          <li>
+            <span className="font-medium text-slate-700">timestamp</span>: ISO 8601
+            date/time. Naive values are treated as UTC.
+          </li>
+          <li>
+            <span className="font-medium text-slate-700">consumption_kwh</span>: energy
+            used in that period, from 0 to 100,000 kWh.
+          </li>
+          <li>Up to 5 MB / 10,000 rows. Invalid and duplicate rows are flagged before import.</li>
+        </ul>
+        <div className="mt-4 flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => onNavigate("readings")}
+            className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
+          >
+            Open Readings &amp; imports
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate("forecast")}
+            className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+          >
+            Set electricity rate
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

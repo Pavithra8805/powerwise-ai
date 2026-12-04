@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import router
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
+from app.services.authentication import ensure_legacy_email_statuses
 from app.services.demo_data import ensure_demo_data
 
 settings = get_settings()
@@ -15,6 +16,7 @@ settings = get_settings()
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
+        ensure_legacy_email_statuses(db)
         ensure_demo_data(db)
     yield
 

@@ -9,6 +9,7 @@ from app.core.database import Base
 from app.models import Household, MeterReading, User
 from app.schemas import AnomalyItem, ApplianceInput, SimulatorRequest, TariffUpdate
 from app.services import anomaly_detection
+from app.services.authentication import hash_password, verify_password
 from app.services.anomaly_detection import find_anomalies
 from app.services.forecasting import calculate_forecast
 from app.services.recommendations import build_recommendations
@@ -49,6 +50,15 @@ def test_isolation_forest_flags_injected_spike_and_explains_uncertainty():
     assert spike.actual_consumption_kwh == 28
     assert spike.severity == "high"
     assert "not proof of a fault" in spike.explanation
+
+
+def test_passwords_are_argon2id_hashed_and_verified():
+    password = "correct horse battery staple"
+    password_hash = hash_password(password)
+
+    assert password_hash.startswith("$argon2id$")
+    assert verify_password(password, password_hash)
+    assert not verify_password("incorrect password", password_hash)
 
 
 def test_short_history_uses_statistical_fallback():

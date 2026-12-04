@@ -66,3 +66,66 @@ describe("recommendations and CSV reports", () => {
     expect(api.energyReportUrl(7)).toMatch(/\/api\/reports\/energy\.csv\?days=7$/);
   });
 });
+
+describe("authentication API client", () => {
+  it("sends session credentials and submits registration details", async () => {
+    const result = { status: "if_account_needs_verification_email_was_sent" };
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(result), { status: 202 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(api.register({
+      name: "New User",
+      email: "new@example.com",
+      password: "correct horse battery",
+      household_name: "New Home",
+    })).resolves.toEqual(result);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/auth\/register$/),
+      expect.objectContaining({
+        credentials: "include",
+        method: "POST",
+        body: JSON.stringify({
+          name: "New User",
+          email: "new@example.com",
+          password: "correct horse battery",
+          household_name: "New Home",
+        }),
+      }),
+    );
+  });
+
+  it("submits verification and password reset actions with uncached session requests", async () => {
+    const fetchMock = vi.fn().mockImplementation(
+      () => Promise.resolve(new Response(JSON.stringify({ status: "ok" }), { status: 200 })),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.verifyEmail("verification-token");
+    await api.resendVerification("user@example.com");
+    await api.requestPasswordReset("user@example.com");
+    await api.confirmPasswordReset("reset-token", "a new secure password");
+
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init?.body])).toEqual([
+      [expect.stringMatching(/\/api\/auth\/verify-email$/), JSON.stringify({ token: "verification-token" })],
+      [expect.stringMatching(/\/api\/auth\/resend-verification$/), JSON.stringify({ email: "user@example.com" })],
+      [expect.stringMatching(/\/api\/auth\/password-reset\/request$/), JSON.stringify({ email: "user@example.com" })],
+      [expect.stringMatching(/\/api\/auth\/password-reset\/confirm$/), JSON.stringify({ token: "reset-token", password: "a new secure password" })],
+    ]);
+  });
+
+  it("preserves HTTP status on API errors for session handling", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ detail: "Sign in to continue." }), { status: 401 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(api.currentUser()).rejects.toMatchObject({
+      name: "ApiError",
+      status: 401,
+      message: "Sign in to continue.",
+    });
+  });
+});

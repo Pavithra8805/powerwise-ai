@@ -3,6 +3,7 @@ import type {
   CsvPreview,
   AnomalyReport,
   ApplianceInput,
+  AuthenticatedUser,
   Forecast,
   MeterReading,
   Overview,
@@ -15,11 +16,19 @@ const API_BASE =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ??
   "http://localhost:8000/api";
 
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
       ...init,
+      credentials: "include",
       headers: {
         ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
         ...init?.headers,
@@ -36,12 +45,59 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const body = (await response.json().catch(() => null)) as
       | { detail?: string }
       | null;
-    throw new Error(body?.detail ?? `Request failed (${response.status}).`);
+    throw new ApiError(body?.detail ?? `Request failed (${response.status}).`, response.status);
   }
   return response.json() as Promise<T>;
 }
 
 export const api = {
+  currentUser() {
+    return request<AuthenticatedUser>("/auth/me");
+  },
+  register(values: {
+    name: string;
+    email: string;
+    password: string;
+    household_name: string;
+  }) {
+    return request<{ status: string }>("/auth/register", {
+      method: "POST",
+      body: JSON.stringify(values),
+    });
+  },
+  login(email: string, password: string) {
+    return request<AuthenticatedUser>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    });
+  },
+  verifyEmail(token: string) {
+    return request<{ status: string }>("/auth/verify-email", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    });
+  },
+  resendVerification(email: string) {
+    return request<{ status: string }>("/auth/resend-verification", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    });
+  },
+  requestPasswordReset(email: string) {
+    return request<{ status: string }>("/auth/password-reset/request", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    });
+  },
+  confirmPasswordReset(token: string, password: string) {
+    return request<{ status: string }>("/auth/password-reset/confirm", {
+      method: "POST",
+      body: JSON.stringify({ token, password }),
+    });
+  },
+  logout() {
+    return request<{ status: string }>("/auth/logout", { method: "POST" });
+  },
   overview(days: number) {
     return request<Overview>(`/analytics/overview?days=${days}`);
   },
@@ -96,7 +152,7 @@ export const api = {
   forecast() {
     return request<Forecast>("/forecast", {
       method: "POST",
-      body: JSON.stringify({ household_id: 1 }),
+      body: JSON.stringify({}),
     });
   },
   simulate(
@@ -106,7 +162,6 @@ export const api = {
     return request<Simulation>("/simulator/calculate", {
       method: "POST",
       body: JSON.stringify({
-        household_id: 1,
         days_per_month,
         appliances,
       }),
