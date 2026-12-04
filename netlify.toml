@@ -1,12 +1,14 @@
 # Netlify configuration for the PowerWise AI monorepo.
 # The Next.js app lives in ./frontend; Netlify builds from that base directory.
-# Netlify auto-detects Next.js and installs its Next.js Runtime, so no plugin
-# entry is required.
+# The @netlify/plugin-nextjs (Next.js Runtime) must be installed explicitly
+# because auto-detection is unreliable from a monorepo base directory.
 
 [build]
   base = "frontend"
   command = "npm run build"
-  publish = ".next"
 
 [build.environment]
   NODE_VERSION = "22"
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
