@@ -3,6 +3,14 @@ export type DailyConsumption = {
   consumption_kwh: number;
 };
 
+export type AuthenticatedUser = {
+  id: number;
+  name: string;
+  email: string;
+  household_id: number;
+  household_name: string;
+};
+
 export type Overview = {
   household_id: number;
   household_name: string;

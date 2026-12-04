@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "PowerWise AI | Energy overview",
-  description: "Understand household electricity use with clear, data-driven insights.",
+  title: "PowerWise AI | Smarter home energy",
+  description: "Turn household meter readings into clear energy insights, forecasts, and practical recommendations.",
+  referrer: "no-referrer",
 };
 
 export default function RootLayout({

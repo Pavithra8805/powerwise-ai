@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from app.schemas import CsvIssue, ReadingCreate
 
-REQUIRED_COLUMNS = {"timestamp", "household_id", "consumption_kwh"}
+REQUIRED_COLUMNS = {"timestamp", "consumption_kwh"}
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 MAX_IMPORT_ROWS = 10_000
 
@@ -19,7 +19,7 @@ class ParsedCsv(TypedDict):
     row_numbers: dict[tuple[int, datetime], int]
 
 
-def parse_csv(content: bytes) -> ParsedCsv:
+def parse_csv(content: bytes, *, default_household_id: int | None = None) -> ParsedCsv:
     if len(content) > MAX_UPLOAD_BYTES:
         raise ValueError("CSV file exceeds the 5 MB upload limit.")
     try:
@@ -30,6 +30,8 @@ def parse_csv(content: bytes) -> ParsedCsv:
     reader = csv.DictReader(io.StringIO(text))
     columns = set(reader.fieldnames or [])
     missing_columns = REQUIRED_COLUMNS - columns
+    if "household_id" not in columns and default_household_id is None:
+        missing_columns.add("household_id")
     if missing_columns:
         raise ValueError(
             "CSV is missing required columns: " + ", ".join(sorted(missing_columns))
@@ -46,7 +48,14 @@ def parse_csv(content: bytes) -> ParsedCsv:
             invalid_rows.append(CsvIssue(row=row_number, reason=f"Import is limited to {MAX_IMPORT_ROWS} data rows."))
             break
         try:
-            household_id = int(row["household_id"].strip())
+            household_text = (row.get("household_id") or "").strip()
+            household_id = (
+                int(household_text)
+                if household_text
+                else default_household_id
+            )
+            if household_id is None:
+                raise ValueError("A household ID is required.")
             timestamp_text = row["timestamp"].strip()
             timestamp = datetime.fromisoformat(timestamp_text.replace("Z", "+00:00"))
             if timestamp.tzinfo is None:

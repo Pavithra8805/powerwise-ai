@@ -5,8 +5,9 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base
-from app.models import Household, MeterReading, User
+from app.models import Household, MeterReading, User, UserCredential, UserEmailStatus
 from app.services.analytics import build_overview
+from app.services.authentication import ensure_legacy_email_statuses
 from app.services.demo_data import generate_demo_readings
 from app.services.csv_import import parse_csv
 
@@ -46,6 +47,16 @@ def test_csv_parser_reports_missing_columns():
         assert "household_id" in str(error)
     else:
         raise AssertionError("Missing required column should fail")
+
+
+def test_csv_parser_uses_the_authenticated_household_when_id_is_omitted():
+    result = parse_csv(
+        b"timestamp,consumption_kwh\n2026-01-01T12:00:00Z,3\n",
+        default_household_id=42,
+    )
+
+    assert len(result["valid_rows"]) == 1
+    assert result["valid_rows"][0].household_id == 42
 
 
 def test_overview_aggregates_daily_usage_and_compares_previous_period():
@@ -89,6 +100,41 @@ def test_overview_aggregates_daily_usage_and_compares_previous_period():
         assert overview["change_percent"] == 50
         assert overview["reading_count"] == 1
         assert overview["daily"][0] == {"date": "2026-01-08", "consumption_kwh": 6}
+
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+
+
+def test_legacy_accounts_are_grandfathered_without_verifying_new_accounts():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+
+    with Session(engine) as db:
+        legacy_user = User(name="Legacy user", email="legacy@example.com")
+        new_user = User(name="New user", email="new@example.com")
+        db.add_all([legacy_user, new_user])
+        db.flush()
+        db.add_all(
+            [
+                UserCredential(user_id=legacy_user.id, password_hash="legacy-hash"),
+                UserCredential(user_id=new_user.id, password_hash="new-hash"),
+                UserEmailStatus(user_id=new_user.id),
+            ]
+        )
+        db.commit()
+
+        ensure_legacy_email_statuses(db)
+
+        legacy_status = db.get(UserEmailStatus, legacy_user.id)
+        new_status = db.get(UserEmailStatus, new_user.id)
+        assert legacy_status is not None
+        assert legacy_status.verified_at is not None
+        assert new_status is not None
+        assert new_status.verified_at is None
 
     Base.metadata.drop_all(engine)
     engine.dispose()

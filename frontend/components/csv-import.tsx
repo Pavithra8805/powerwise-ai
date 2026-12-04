@@ -9,6 +9,23 @@ type CsvImportProps = {
   onImported: () => void;
 };
 
+function downloadExampleCsv() {
+  const today = new Date();
+  const rows = Array.from({ length: 7 }, (_, index) => {
+    const timestamp = new Date(today);
+    timestamp.setUTCDate(today.getUTCDate() - (6 - index));
+    timestamp.setUTCHours(12, 0, 0, 0);
+    return `${timestamp.toISOString()},${(5.8 + (index % 4) * 0.65).toFixed(2)}`;
+  });
+  const content = `timestamp,consumption_kwh\n${rows.join("\n")}\n`;
+  const link = document.createElement("a");
+  link.href = `data:text/csv;charset=utf-8,${encodeURIComponent(content)}`;
+  link.download = "powerwise-example-readings.csv";
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
 export function CsvImport({ onImported }: CsvImportProps) {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<CsvPreview | null>(null);
@@ -50,9 +67,27 @@ export function CsvImport({ onImported }: CsvImportProps) {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm leading-6 text-slate-600">
-        Upload a UTF-8 CSV with <code className="rounded bg-slate-100 px-1 py-0.5 text-xs">timestamp, household_id, consumption_kwh</code>.
-      </p>
+      <div className="space-y-2 text-sm leading-6 text-slate-600">
+        <p>
+          Step 1: choose a UTF-8 CSV with one row per reading and the columns{" "}
+          <code className="rounded bg-slate-100 px-1 py-0.5 text-xs">timestamp</code> and{" "}
+          <code className="rounded bg-slate-100 px-1 py-0.5 text-xs">consumption_kwh</code>.
+          Use an ISO 8601 date/time and the energy consumed in kWh for that period. A household ID is not needed.
+        </p>
+        <p>
+          Step 2: preview the rows, then confirm the import. Invalid and duplicate rows are shown before anything is added.
+        </p>
+        <p>
+          The example contains synthetic readings. Replace them with your own usage data before importing; you can also enter a reading manually.
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={downloadExampleCsv}
+        className="rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-50"
+      >
+        Download 7-day example CSV
+      </button>
       <div className="flex flex-col gap-3 sm:flex-row">
         <label className="flex min-h-11 flex-1 cursor-pointer items-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-600 hover:bg-slate-100">
           <FileUp size={17} aria-hidden="true" />

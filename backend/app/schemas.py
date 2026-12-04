@@ -1,11 +1,70 @@
 from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_serializer, field_validator
+
+
+class RegisterRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    email: EmailStr = Field(max_length=255)
+    password: str = Field(min_length=12, max_length=128)
+    household_name: str = Field(min_length=1, max_length=120)
+
+    @field_validator("name", "household_name")
+    @classmethod
+    def normalize_required_text(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("This field must not be blank.")
+        return normalized
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr = Field(max_length=255)
+    password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()
+
+
+class EmailRequest(BaseModel):
+    email: EmailStr = Field(max_length=255)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()
+
+
+class TokenRequest(BaseModel):
+    token: str = Field(min_length=32, max_length=128)
+
+
+class PasswordResetConfirmRequest(TokenRequest):
+    password: str = Field(min_length=12, max_length=128)
+
+
+class AuthMessageResponse(BaseModel):
+    status: str
+
+
+class AuthenticatedUserResponse(BaseModel):
+    id: int
+    name: str
+    email: EmailStr
+    household_id: int
+    household_name: str
 
 
 class ReadingCreate(BaseModel):
-    household_id: int = Field(default=1, ge=1)
+    household_id: int | None = Field(default=None, ge=1)
     timestamp: datetime
     consumption_kwh: float = Field(ge=0, le=100_000)
 
@@ -130,7 +189,7 @@ class RecommendationsResponse(BaseModel):
 
 
 class ForecastRequest(BaseModel):
-    household_id: int = Field(default=1, ge=1)
+    household_id: int | None = Field(default=None, ge=1)
 
 
 class ForecastDay(BaseModel):
@@ -175,7 +234,7 @@ class ApplianceInput(BaseModel):
 
 
 class SimulatorRequest(BaseModel):
-    household_id: int = Field(default=1, ge=1)
+    household_id: int | None = Field(default=None, ge=1)
     days_per_month: int = Field(default=30, ge=1, le=31)
     appliances: list[ApplianceInput] = Field(min_length=1, max_length=30)
 
