@@ -113,14 +113,17 @@ def _household_for_user(
 
 
 def _set_session_cookie(response: Response, token: str) -> None:
+    secure = get_settings().auth_cookie_secure
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=token,
         max_age=int(SESSION_DURATION.total_seconds()),
         path="/api",
         httponly=True,
-        secure=get_settings().auth_cookie_secure,
-        samesite="lax",
+        secure=secure,
+        # Cross-site deployments (frontend on Netlify, API on Render) require
+        # SameSite=None; keep Lax for same-site/local development.
+        samesite="none" if secure else "lax",
     )
 
 

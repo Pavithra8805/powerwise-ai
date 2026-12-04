@@ -1,0 +1,51 @@
+# Render Blueprint for the PowerWise AI backend (FastAPI).
+#
+# To deploy: https://dashboard.render.com/blueprints -> New Blueprint Instance
+# -> select the Pavithra8805/powerwise-ai repo. Render reads this file and
+# provisions the web service below.
+#
+# The Next.js frontend is hosted separately on Netlify. After both are live,
+# set the frontend's NEXT_PUBLIC_API_URL to this service's URL + "/api"
+# (for example https://powerwise-api.onrender.com/api), and set the values
+# marked `sync: false` below in the Render dashboard.
+
+services:
+  - type: web
+    name: powerwise-api
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    autoDeploy: true
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: "8000"
+      # HTTPS in production: the browser only keeps the auth cookie across the
+      # Netlify -> Render domain boundary when it is Secure + SameSite=None.
+      - key: AUTH_COOKIE_SECURE
+        value: "true"
+      # Fill these in the dashboard once the Netlify site URL is known,
+      # e.g. https://your-site.netlify.app
+      - key: CORS_ORIGINS
+        sync: false
+      - key: FRONTEND_BASE_URL
+        sync: false
+      # Registration sends a verification email, so SMTP must be configured.
+      # Use any SMTP provider (e.g. Gmail app password, Brevo, SendGrid).
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM_EMAIL
+        sync: false
+      - key: SMTP_STARTTLS
+        value: "true"
+      - key: SMTP_USE_SSL
+        value: "false"
