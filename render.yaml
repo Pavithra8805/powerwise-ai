@@ -27,6 +27,10 @@ services:
       # Netlify -> Render domain boundary when it is Secure + SameSite=None.
       - key: AUTH_COOKIE_SECURE
         value: "true"
+      # Set to "false" for demos where SMTP is not configured; users can then
+      # sign in immediately after registering without email verification.
+      - key: EMAIL_VERIFICATION_REQUIRED
+        value: "false"
       # Fill these in the dashboard once the Netlify site URL is known,
       # e.g. https://your-site.netlify.app
       - key: CORS_ORIGINS

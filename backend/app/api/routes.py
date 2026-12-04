@@ -317,7 +317,10 @@ def login(
         raise HTTPException(status_code=401, detail="Email or password is incorrect.")
 
     email_status = db.get(UserEmailStatus, user.id)
-    if email_status is None or email_status.verified_at is None:
+    if (
+        get_settings().email_verification_required
+        and (email_status is None or email_status.verified_at is None)
+    ):
         raise HTTPException(
             status_code=403,
             detail="Verify your email address before signing in.",

@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./powerwise.db"
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     auth_cookie_secure: bool = False
+    email_verification_required: bool = True
     frontend_base_url: str = "http://localhost:3000"
     smtp_host: str | None = None
     smtp_port: int = Field(default=587, ge=1, le=65535)
